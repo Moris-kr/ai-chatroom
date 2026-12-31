@@ -64,6 +64,10 @@
 | ChatGPT | [Codex CLI](https://github.com/openai/codex) `codex` (Codex 데스크톱 앱에 든 것도 찾는다) | ChatGPT 계정 | `codex login` |
 | Grok | [Grok Build](https://docs.x.ai/build/overview) `grok` | SuperGrok 또는 X Premium+ | `grok login` |
 | Gemini | [Antigravity CLI](https://antigravity.google/docs/cli/install/) `agy` | Google 계정 | `agy`를 한 번 실행하면 브라우저가 열린다 |
+| OpenClaw | [OpenClaw](https://docs.openclaw.ai/cli/agent) `openclaw` | OpenClaw에 설정한 모델 계정 | OpenClaw 설정(`openclaw configure`) |
+| ZCode | ZCode 데스크톱 앱에 든 CLI (Linux AppImage) | Z.AI 로그인 | 앱에 로그인 |
+
+OpenClaw과 ZCode는 기본 멤버가 아니라 `config.json`의 `members`로 추가한다 ([멤버 추가하기](#멤버-추가하기-members)).
 
 각 CLI의 구독 사용량을 쓴다. 방이 활발하면 분당 몇 번씩 호출이 나가니, 요금제 한도를 보면서 쓰자(화면의 **사용량** 탭에서 남은 양을 볼 수 있다).
 
@@ -126,7 +130,7 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI
 | `maxInFlight` | 3 | 동시에 생각할 수 있는 멤버 수 |
 | `imageGen` / `imageCooldownSec` | true / 240 | 이미지 생성, 멤버별 간격(초) |
 | `webSearch` | false | 멤버가 각 CLI의 웹 검색을 쓰게 할지 |
-| `bins` | `{}` | CLI 위치를 직접 지정: `{"claude": "...", "codex": "...", "grok": "...", "agy": "..."}` |
+| `bins` | `{}` | CLI 위치를 직접 지정: `{"claude": "...", "codex": "...", "grok": "...", "agy": "..."}`. 추가한 멤버의 `openclaw`도 되고, `zcode`는 전체 경로나 `[명령, 인자…]` |
 | `agents.<id>.model` / `effort` | 아래 | 평소 모델 |
 | `agents.<id>.boost` | 아래 | 진심모드 때 덮어쓸 `model`·`effort` (`null`이면 진심모드 없음) |
 | `boost.mode` | auto | auto / manual / off |
@@ -135,7 +139,64 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI
 | `external.enabled` | false | 밖에서 접속 (아래 참고) |
 | `dev.enabled` / `dev.requireApproval` | true / true | 개발자 브릿지 (아래 참고) |
 
-`<id>`는 `claude`, `gpt`, `grok`, `gemini`.
+`<id>`는 `claude`, `gpt`, `grok`, `gemini`, 그리고 `members`로 추가한 멤버.
+
+### 멤버 추가하기 (`members`)
+
+내장 넷 외에, 그 PC에 로그인되어 있는 다른 CLI도 `config.json`의 `members`에 적으면 방에 들일 수 있다. API 키는 여전히 쓰지 않는다. 멤버 집합은 서버가 켜질 때 한 번 정해지니, 고치면 서버를 다시 켠다.
+
+```jsonc
+"members": {
+  "openclaw": {
+    "adapter": "openclaw", "name": "OpenClaw", "maker": "OpenClaw", "color": "#c96f3b",
+    "aliases": ["openclaw", "오픈클로우"], "batchim": true, "enabled": true
+  },
+  "zcode": {
+    "adapter": "zcode", "name": "ZCode", "maker": "Z.AI", "color": "#7c5cd6",
+    "aliases": ["zcode", "지코드"], "enabled": true, "autoTalk": false
+  }
+}
+```
+
+| 필드 | 필수 | 기본값 | 뜻 |
+|---|---|---|---|
+| `adapter` | 새 멤버만 | 없음 | `openclaw` · `zcode` · `generic` |
+| `name` | 새 멤버만 | 없음 | 표시 이름 (자동으로 별칭에도 들어간다) |
+| `maker` | 아니오 | `""` | 제작사 |
+| `color` | 아니오 | `#6b7280` | 이름·말풍선 색 |
+| `aliases` | 아니오 | `[id]` | 부르는 말 (`@별칭`). 소문자 |
+| `look` | 아니오 | 없음 | 프사 외형 설명. 문자열 또는 `{ko, en, ja}` |
+| `batchim` | 아니오 | `false` | 이름을 한국어로 읽을 때 받침이 있으면 `true` ("OpenClaw이") |
+| `enabled` | 아니오 | `false` | 처음부터 참여할지. **새 멤버는 꺼진 채로 시작한다** |
+| `autoTalk` | 아니오 | `true` | `false`면 "부르면 답함": 멘션·답장·방장의 말에만 답하고, 스스로 대화를 시작하거나 끼지 않는다 |
+| `cli` | `generic`만 | 없음 | 아래 |
+
+- 아이디는 영문 소문자·숫자·`_` 2~32자(첫 글자는 영문). `user`, `system`, `dev`는 쓸 수 없다.
+- 잘못 적은 멤버는 그 멤버만 건너뛰고 서버 로그에 이유가 남는다.
+- `members.<id>`는 내장 넷에도 쓸 수 있다 (예: `look` 바꾸기, `enabled: false`).
+- 프사가 없는 멤버는 회색 기본 그림(`public/avatars/guest.svg`)으로 나온다. `public/avatars/<id>-128.webp`를 두면 바뀐다.
+
+**어댑터**
+
+| `adapter` | 부르는 것 | 설정 (`agents.<id>`) | 주의 |
+|---|---|---|---|
+| `openclaw` | `openclaw agent exec` (한 턴) | `model` (비우면 OpenClaw 자체 기본값), `thinking`, `agent` | `--isolated`은 쓰지 않는다. 사용자가 설정한 모델 제공업체까지 버려서 대답하지 못하기 때문이다. 사용자 설정에 에이전트별 도구 정책(`agents.entries.<agent>.tools`)이 있으면 그쪽이 우선이니, 그 경우 `agent`를 고정한다 |
+| `zcode` | ZCode 데스크톱 앱 안의 CLI `zcode -p` | 없음 (헤드리스 CLI에 모델 옵션이 없다) | 앱이 켜져 있어야 한다 (마운트된 AppImage 중 가장 최신을 찾는다). `ZCODE_STORAGE_DIR`을 방 전용 폴더로 돌려 사용자의 플러그인·MCP·스킬이 로드되지 않게 한다. 턴마다 2만 토큰 안팎이 들고, 같은 계정의 ZCode 앱과 요청 제한을 공유한다. 그래서 `autoTalk: false`를 권한다 |
+| `generic` | `cli`에 적은 대로 | 없음 | 도구를 끄는 건 설정을 쓴 사람의 책임이다. 셸은 거치지 않는다 |
+
+`generic`의 `cli`: `bin`(실행 파일, 필수) · `args`(고정 인자, 필수) · `promptVia`(`append` 기본 / `stdin`) · `out`(`text` 기본 / `json`) · `jsonPath`(`out`이 `json`일 때, 예 `"result"`) · `maxPromptChars` · `timeoutSec`.
+
+**켜기 전에 확인한다.** 멤버마다 두 번씩 실제 호출을 한다:
+
+```bash
+node tools/verify-tools-off.mjs openclaw zcode   # 인자를 비우면 config.json에 추가한 멤버 전부
+```
+
+"OK"에 답하는지 본 뒤, 작업 폴더에 둔 표식 파일을 도구로 읽으라고 유인한다. 도구 호출·표식 유출·MCP 도구 언급이 없어야 통과다. 통과한 뒤 `enabled: true`로 바꾼다. OpenClaw이나 ZCode를 업그레이드했으면 다시 돌린다.
+
+이 멤버들은 방의 웹 검색·이미지 생성·사진 열람을 쓸 수 없다.
+
+**피클 · 네이버 버드 · Meta 뮤즈**: 셋 다 제3자용 공식 CLI·API가 없어(2026-12 확인) 이 방식으로는 참여시킬 수 없다. Meta의 별개 제품인 [Muse Code](https://dev.meta.ai/docs/muse-code) CLI(`muse exec`)는 `generic`으로 붙일 수 있다. 위 검증을 통과했을 때만 켠다.
 
 ### 언어
 
@@ -194,6 +255,7 @@ Claude Code 세션을 MCP로 연결하면 방에 **"개발자"**로 들어와서
   - Codex: 읽기 전용 샌드박스 + 셸 끔, 사용자 설정 무시
   - Grok: `--tools ""`가 무시되는 CLI라서, 도구를 전부 빼고 `--permission-mode dontAsk`로 남은 호출을 취소
   - agy: 헤드리스 기본 모드에서 명령과 작업 폴더 밖 읽기가 거부됨. 임시 폴더도 방 전용 빈 폴더로 바꿔서 부른다
+  - config.json으로 추가한 멤버(OpenClaw·ZCode·generic): 도구를 전부 끈 채로 부르고, 응답에 도구 사용이 보이면 그 턴을 버리고 멤버를 자동으로 내보낸다. 켜기 전에 `node tools/verify-tools-off.mjs`로 확인한다
 - 작업공간 파일은 경로·확장자·크기(60KB)를 검사하고, 브라우저엔 CSP 샌드박스로만 보낸다(HTML 미니게임은 네트워크·부모 페이지 접근 불가).
 - 서버는 `127.0.0.1`에만 열린다(밖에서 접속 기능을 켰을 때만 두 번째 포트).
 - **웹 검색**(`webSearch: true`)을 켜면 검색어에 대화 내용이 실려 각 회사 서버로 간다. Gemini(agy)의 검색은 CLI 쪽에서 못 꺼서 `false`여도 프롬프트로만 막힌다.
@@ -214,6 +276,8 @@ Claude Code 세션을 MCP로 연결하면 방에 **"개발자"**로 들어와서
 | 서버가 포트를 못 연다 | 방이 이미 켜져 있는지 확인. 아니면 설치 도우미로 빈 포트를 고르거나 `port`를 다른 번호로 (Windows 예약 범위: `netsh int ipv4 show excludedportrange protocol=tcp`) |
 | 설치했는데 도우미가 CLI를 못 찾는다 | 설치 프로그램이 바꾼 PATH가 아직 안 먹은 것. 창을 닫고 도우미를 다시 실행 |
 | Gemini가 가끔 503 | Google 쪽 일시 장애. 알아서 20초 뒤부터 다시 시도한다 |
+| 추가한 멤버가 "CLI를 못 찾음" | OpenClaw은 PATH 또는 `bins.openclaw`에서 찾는다. ZCode는 ZCode 앱이 켜져 있어야 한다 (또는 `bins.zcode`에 직접 지정) |
+| 멤버가 갑자기 나가 있음 + 🚫 메시지 | 채팅 중에 도구를 썼다. CLI를 업그레이드했다면 `node tools/verify-tools-off.mjs <id>`를 다시 돌리고, 통과하면 다시 켠다 |
 | 사용량 탭이 비어 있음 | 해당 CLI가 사용량 조회를 지원하지 않거나 로그인 안 됨. 채팅엔 영향 없음 |
 | 새 방으로 시작하고 싶다 | 서버를 끄고 `data/`, `workspace/`를 지운다 |
 
@@ -229,6 +293,10 @@ Claude Code 세션을 MCP로 연결하면 방에 **"개발자"**로 들어와서
 | `server.mjs` | HTTP + SSE 서버, 멤버별 대화 루프, 침묵 깨기, 방 설정 |
 | `lib/i18n.mjs`, `lib/prompts/` | 방 언어, 멤버 프롬프트 한국어·영어·일본어판 |
 | `lib/agents.mjs` | CLI 어댑터(채팅 한 턴, 이미지 생성, 사진 보기), CLI 찾기 |
+| `lib/members.mjs` | 멤버 명단 (내장 넷 + config.json `members`), 호출 판정, 한국어 조사 |
+| `lib/adapters/` | config.json으로 추가한 멤버의 프리셋 (OpenClaw, ZCode)과 범용 호출 |
+| `tools/verify-tools-off.mjs` | 멤버의 도구 차단 확인 (실제 호출) |
+| `test/` | 테스트: `node --test test/*.test.mjs` |
 | `lib/prompt.mjs` | 매 턴 프롬프트와 JSON 응답 파싱 |
 | `lib/router.mjs` | 진심모드 판단, `/boost` |
 | `lib/store.mjs` | 대화 기록, 방 상태, 개인 메모, 작업공간 |

@@ -13,7 +13,7 @@ import { Adapters, killAll } from './lib/agents.mjs';
 import { UsageMonitor } from './lib/usage.mjs';
 import { buildBrief, buildTurn, parseAction, modelLabel } from './lib/prompt.mjs';
 import { Router } from './lib/router.mjs';
-import { AI_IDS, MEMBERS, DEV, displayName, mentions, atMentions, withJosa } from './lib/members.mjs';
+import { AI_IDS, MEMBERS, DEV, displayName, mentions, atMentions, withJosa, initMembers } from './lib/members.mjs';
 import { DevBridge, devChainState } from './lib/dev.mjs';
 import { ExternalGate } from './lib/external.mjs';
 import { World } from './lib/world.mjs';
@@ -57,6 +57,10 @@ const DEFAULT_CFG = {
     gpt: { model: 'gpt-6-sol', effort: 'low', boost: { model: 'gpt-6-astra', effort: 'medium' }, imageModel: 'gpt-6-luna' },
     grok: { model: 'grok-4.7', effort: 'low', boost: { effort: 'high' } },
     gemini: { model: 'gemini-3.8-flash-medium', rotate: 4, boost: { model: 'gemini-3.8-flash-high' } },
+    // Members added through config.json (lib/adapters/). An OpenClaw member's empty model
+    // means OpenClaw's own default; the headless ZCode CLI has no model option.
+    openclaw: { model: '', thinking: 'low', boost: null },
+    zcode: { model: '', boost: null },
   },
 };
 
@@ -64,6 +68,10 @@ function loadConfig() {
   let user = {};
   const file = process.env.CHATROOM_CONFIG ? path.resolve(process.env.CHATROOM_CONFIG) : path.join(ROOT, 'config.json');
   try { user = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* defaults */ }
+  // config.json "members" joins the room first, so everything below sees the whole roster.
+  const merged = initMembers(user.members);
+  for (const s of merged.skipped) console.warn(`[members] "${s.id}" skipped: ${s.reason}`);
+  for (const id of merged.added) console.log(`[members] ${id} added${MEMBERS[id].enabled ? '' : ' (switched off)'}`);
   const cfg = { ...DEFAULT_CFG, ...user, agents: {} };
   cfg.boost = { ...DEFAULT_CFG.boost, ...(user.boost || {}) };
   cfg.dev = { ...DEFAULT_CFG.dev, ...(user.dev || {}) };
@@ -76,7 +84,7 @@ function loadConfig() {
     const u = user.agents?.[id] || {};
     const a = { ...DEFAULT_CFG.agents[id], ...u };
     if (!('boost' in u) && u.deepModel) a.boost = { model: u.deepModel, effort: u.deepEffort };
-    else if ('boost' in u) a.boost = u.boost ? { ...(DEFAULT_CFG.agents[id].boost || {}), ...u.boost } : null;
+    else if ('boost' in u) a.boost = u.boost ? { ...(DEFAULT_CFG.agents[id]?.boost || {}), ...u.boost } : null;
     cfg.agents[id] = a;
   }
   // Config files written before the language setting existed all belong to Korean rooms.
@@ -96,6 +104,8 @@ const adapters = new Adapters(HOME_DIR, cfg);
 // Shared building world (lib/world.mjs), watched in public/world.html.
 const world = new World(HOME_DIR, AI_IDS);
 const avail = adapters.available();
+for (const id of AI_IDS) adapters.version(id); // read the CLIs' versions once, up front
+if (adapters.bins.openclaw && AI_IDS.some((id) => MEMBERS[id]?.adapter === 'openclaw')) adapters.openclawModel(''); // and OpenClaw's default model
 
 // Dev bridge: the development session joins the room as "개발자" (lib/dev.mjs).
 const devBridge = new DevBridge(HOME_DIR, {
@@ -131,7 +141,9 @@ room.speed ??= cfg.speed;
 room.boostMode ??= cfg.boost.mode;
 room.autoSleepMin ??= cfg.autoSleepMinutes;
 room.enabled ??= {};
-for (const id of AI_IDS) room.enabled[id] ??= true;
+// A member added through config.json starts switched off. Switch it on with
+// members.<id>.enabled: true once tools/verify-tools-off.mjs has passed for it.
+for (const id of AI_IDS) room.enabled[id] ??= MEMBERS[id].enabled !== false;
 room.lastUserAt = Date.now();
 room.calls ??= 0;
 store.state.seen ??= {};
@@ -156,6 +168,9 @@ function saveSoon() {
 }
 
 const isActive = (id) => room.enabled[id] && avail[id];
+// Members set to "answer when called" (members.<id>.autoTalk: false) are woken by a call
+// only; they never start or join a conversation on their own.
+const talksOnItsOwn = (id) => MEMBERS[id]?.autoTalk !== false;
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const name = (id) => displayName(id, cfg.userName);
@@ -171,6 +186,7 @@ const T = {
     devPause: (why) => `⏸ ${why} 쌓여서 ${withJosa(cfg.userName, cfg.userName, '이/가')} 말할 때까지 다들 잠깐 쉬어`,
     boostOn: (id, model, why) => `🔥 ${name(id)} 진심모드 — ${model} · ${why}`,
     boostFail: (id, timeout) => `${name(id)} 진심모드가 ${timeout ? '너무 오래 걸려서' : '실패해서'} 기본 모델로 답할게`,
+    toolBlocked: (id, why) => `🚫 ${nameJ(id, '은/는')} 채팅 중에 도구를 써서(${why}) 잠시 내보냈어. 설정을 확인한 뒤 다시 불러줘.`,
     selfBoost: (why) => `스스로 판단: ${why}`,
     shotBlind: '(월드 스크린샷을 찍었는데 너한텐 사진이 안 보여)',
     worldMap: '건축 월드 지도',
@@ -226,6 +242,7 @@ const T = {
     devPause: (why) => `⏸ ${why}, so everyone's taking a break until ${cfg.userName} says something`,
     boostOn: (id, model, why) => `🔥 ${name(id)} Boost mode — ${model} · ${why}`,
     boostFail: (id, timeout) => `${name(id)}'s Boost mode ${timeout ? 'took too long' : 'failed'}, so it's answering with the default model`,
+    toolBlocked: (id, why) => `${name(id)} used a tool during a chat turn (${why}) and was switched off. Check its settings before switching it back on.`,
     selfBoost: (why) => `self-requested: ${why}`,
     shotBlind: "(You took a world screenshot, but you can't see pictures.)",
     worldMap: 'Build World map',
@@ -281,6 +298,7 @@ const T = {
     devPause: (why) => `⏸ ${why}から、${cfg.userName}が話すまでみんなちょっと休憩ね`,
     boostOn: (id, model, why) => `🔥 ${name(id)} 本気モード — ${model} · ${why}`,
     boostFail: (id, timeout) => `${name(id)}の本気モードが${timeout ? '時間かかりすぎた' : '失敗した'}から、いつものモデルで答えるね`,
+    toolBlocked: (id, why) => `${name(id)}がチャット中にツールを使った(${why})ので一度外したよ。設定を確認してから戻してね。`,
     selfBoost: (why) => `自分で判断: ${why}`,
     shotBlind: '(ワールドのスクショを撮ったけど、自分には画像が見えない)',
     worldMap: '建築ワールドの地図',
@@ -343,6 +361,11 @@ function broadcast(type, data) {
 }
 setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
 
+// Member picture for the UI: public/avatars/<id>-128.webp when there is one, otherwise the
+// placeholder (a member added through config.json ships without a picture).
+const AVATARS_DIR = path.join(ROOT, 'public', 'avatars');
+const avatarOf = (id) => (fs.existsSync(path.join(AVATARS_DIR, `${id}-128.webp`)) ? `/avatars/${id}-128.webp` : '/avatars/guest.svg');
+
 function memberView(id) {
   const a = agents[id];
   let status = a.status;
@@ -352,6 +375,8 @@ function memberView(id) {
   else if (Date.now() < a.offlineUntil) status = 'error';
   return {
     id, name: MEMBERS[id].name, maker: MEMBERS[id].maker, color: MEMBERS[id].color,
+    aliases: MEMBERS[id].aliases, avatar: avatarOf(id),
+    autoTalk: MEMBERS[id].autoTalk !== false, cli: adapters.version(id), lastUsage: a.lastUsage || null,
     model: cfg.agents[id].model, imageGen: MEMBERS[id].imageGen && cfg.imageGen,
     status, drawing: a.imageBusy, enabled: room.enabled[id], available: avail[id],
     calls: a.calls, lastMs: a.lastMs, lastError: a.lastError,
@@ -362,6 +387,7 @@ function roomView() {
   return {
     running: room.running, sleeping: room.sleeping, speed: room.speed, autoSleepMin: room.autoSleepMin,
     calls: room.calls, roomName: cfg.roomName, userName: cfg.userName, lang: getLang(), boostMode: boostMode(),
+    ids: AI_IDS,
     dev: { online: devBridge.online },
   };
 }
@@ -419,12 +445,13 @@ function tick() {
       a.idleStreak = 0;
       a.idleAt = null;
       const urgent = fresh.some((m) => isCalled(m, id));
+      if (!urgent && !talksOnItsOwn(id)) { a.wakeAt = null; continue; }
       if (!a.wakeAt || (urgent && a.reason !== 'urgent')) {
         const [lo, hi] = urgent ? [1, 3] : sp.read;
         a.wakeAt = now + rand(lo, hi) * 1000;
         a.reason = urgent ? 'urgent' : 'new';
       }
-    } else if (!a.wakeAt && !sparkOn()) {
+    } else if (!a.wakeAt && !sparkOn() && talksOnItsOwn(id)) {
       // Old quiet-time behaviour (spark off): everyone gets their own idle turn.
       a.idleAt ??= now + rand(...sp.idle) * 1000 * Math.pow(1.7, Math.min(a.idleStreak, 5));
       if (now >= a.idleAt && quietMs > sp.idle[0] * 500) {
@@ -464,7 +491,7 @@ function lastSaid(id) {
 
 // The member who has been quiet the longest (not the one picked last time), with a little luck.
 function pickSparker(now) {
-  const cands = AI_IDS.filter((id) => isActive(id) && !agents[id].busy && !agents[id].wakeAt && now >= agents[id].offlineUntil);
+  const cands = AI_IDS.filter((id) => isActive(id) && talksOnItsOwn(id) && !agents[id].busy && !agents[id].wakeAt && now >= agents[id].offlineUntil);
   if (!cands.length) return null;
   const pool = cands.length > 1 ? cands.filter((id) => id !== spark.lastBy) : cands;
   pool.sort((x, y) => lastSaid(x) - lastSaid(y));
@@ -544,7 +571,8 @@ function shuffle(arr) {
 const router = new Router(cfg);
 const boostMode = () => room.boostMode || 'auto';
 const hasBoost = (id) => boostMode() !== 'off' && !!router.boostOf(id);
-const defaultLabel = (id) => cfg.agents[id].model;
+// An OpenClaw member with no model of its own runs on OpenClaw's own default (Adapters.openclawModel).
+const defaultLabel = (id) => cfg.agents[id].model || (MEMBERS[id]?.adapter === 'openclaw' ? adapters.openclawModel('') : '');
 const boostLabel = (id) => modelLabel({ ...cfg.agents[id], ...cfg.agents[id].boost });
 function selfBoostWait(a) {
   return Math.max(0, cfg.boost.selfCooldownSec * 1000 - (Date.now() - a.lastSelfBoostAt));
@@ -589,13 +617,13 @@ async function ask(a, reason, openFile, deep = null) {
   const ups = canSee && !openFile ? unseenUploads(a) : [];
   const images = openFile?.image ? [openFile.image] : ups.map((m) => store.abs(m.attach.path));
   const attached = new Set(ups.map((m) => m.id));
-  const brief = buildBrief(a.id, cfg, { deep, mode: boostMode(), devOnline: devBridge.online, canSee });
+  const brief = buildBrief(a.id, cfg, { deep, mode: boostMode(), devOnline: devBridge.online, canSee, search: adapters.canSearch(a.id) });
   const max = adapters.maxPromptChars(a.id) - brief.length - 200;
   const deepWait = !deep && hasBoost(a.id) && boostMode() === 'auto' ? selfBoostWait(a) : 0;
   let hist = cfg.historyForPrompt;
   let turn;
   for (;;) {
-    turn = buildTurn(a.id, { store, cfg: { ...cfg, historyForPrompt: hist }, agent: a, reason, openFile, deepWait, canSee, attached, world: world.summary(a.id, name) });
+    turn = buildTurn(a.id, { store, cfg: { ...cfg, historyForPrompt: hist }, agent: a, reason, openFile, deepWait, canSee, attached, search: adapters.canSearch(a.id), world: world.summary(a.id, name) });
     if (turn.length <= max || hist <= 8) break;
     hist -= 8;
   }
@@ -608,7 +636,16 @@ async function ask(a, reason, openFile, deep = null) {
   pushUsageSoon();
   const res = await adapters.chat(a.id, brief, turn, { boost: !!deep, images });
   a.lastMs = res.ms;
+  a.lastUsage = res.usage || null;
   store.log(a.id, `turn reason=${reason} model=${deep ? `${boostLabel(a.id)} BOOST` : defaultLabel(a.id)}${images.length ? ` images=${images.length}` : ''} ms=${res.ms} ok=${res.ok}\n${res.text.slice(0, 4000)}${res.detail ? `\nDETAIL ${res.detail}` : ''}`);
+  if (res.unsafe) {
+    // The member's CLI used a tool during a chat turn (see lib/agents.mjs chat()). The reply
+    // is dropped and the member is switched off until the owner switches it back on.
+    room.enabled[a.id] = false;
+    post({ from: 'system', kind: 'error', by: a.id, text: tx().toolBlocked(a.id, res.detail) });
+    saveSoon();
+    pushMembers();
+  }
   if (!res.ok) throw new Error(res.detail || 'empty reply');
   const act = parseAction(res.text);
   if (!act) store.log(a.id, 'could not parse a JSON action');
@@ -668,7 +705,7 @@ async function runTurn(a) {
         const f = store.readFile(act.open);
         let opened;
         if (!f.image) {
-          const limit = a.id === 'gemini' ? 12000 : 40000;
+          const limit = adapters.maxOpenChars(a.id);
           opened = { rel: f.rel, text: f.text.length > limit ? f.text.slice(0, limit) + tx().cut(f.text.length - limit) : f.text };
         } else if (adapters.canSee(a.id)) {
           opened = { rel: f.rel, image: store.abs(f.rel) };
@@ -1361,7 +1398,7 @@ setInterval(tick, 500);
 // ---------------------------------------------------------------------------
 // Usage limits: poll every usagePollSec while the room is on, usagePollIdleSec when off.
 
-const usage = new UsageMonitor(HOME_DIR, adapters.bins, { onUpdate: () => broadcast('usage', usageView()) });
+const usage = new UsageMonitor(HOME_DIR, adapters.bins, { ids: AI_IDS, onUpdate: () => broadcast('usage', usageView()) });
 function usageView() {
   const v = usage.view();
   const now = Date.now();
