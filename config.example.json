@@ -20,7 +20,8 @@
     "grok": { "model": "grok-4.7", "effort": "low", "boost": { "effort": "high" }, "seePhotos": false, "imageEdit": false },
     "gemini": { "model": "gemini-3.8-flash-medium", "rotate": 4, "boost": { "model": "gemini-3.8-flash-high" } },
     "openclaw": { "model": "", "thinking": "low", "agent": "" },
-    "zcode": {}
+    "zcode": {},
+    "muse": { "model": "", "effort": "low" }
   },
   "members": {
     "openclaw": {
@@ -30,6 +31,10 @@
     "zcode": {
       "adapter": "zcode", "name": "ZCode", "maker": "Z.AI", "color": "#7c5cd6",
       "aliases": ["zcode", "지코드"], "enabled": false, "autoTalk": false
+    },
+    "muse": {
+      "adapter": "muse", "name": "Muse", "maker": "Meta", "color": "#0668e1",
+      "aliases": ["muse", "뮤즈"], "enabled": false
     }
   }
 }

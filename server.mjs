@@ -58,9 +58,13 @@ const DEFAULT_CFG = {
     grok: { model: 'grok-4.7', effort: 'low', boost: { effort: 'high' } },
     gemini: { model: 'gemini-3.8-flash-medium', rotate: 4, boost: { model: 'gemini-3.8-flash-high' } },
     // Members added through config.json (lib/adapters/). An OpenClaw member's empty model
-    // means OpenClaw's own default; the headless ZCode CLI has no model option.
+    // means OpenClaw's own default; the headless ZCode CLI has no model option. A Muse
+    // member's empty model is Muse's own default. Muse's own default effort is max, far more
+    // than a chat turn needs, so the room starts from low. maxSteps bounds --max-model-steps
+    // (0: none).
     openclaw: { model: '', thinking: 'low', boost: null },
     zcode: { model: '', boost: null },
+    muse: { model: '', effort: 'low', maxSteps: 4, boost: null },
   },
 };
 

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { TOOLS_OFF as OPENCLAW_TOOLS_OFF, openclawArgs, openclawPrompt, readOpenclaw } from '../lib/adapters/openclaw.mjs';
 import { TOOLS_OFF as ZCODE_TOOLS_OFF, MAX_PROMPT_CHARS, MAX_PROMPT_BYTES, zcodeArgs, zcodeEnv, readZcode, findZcode } from '../lib/adapters/zcode.mjs';
 import { genericSpec, genericArgs, genericInput, readGeneric } from '../lib/adapters/generic.mjs';
+import { TOOLS_OFF as MUSE_TOOLS_OFF, museArgs, museEnv, readMuse } from '../lib/adapters/muse.mjs';
 
 const after = (args, flag) => args[args.indexOf(flag) + 1];
 const isOption = (tok) => tok.startsWith('-');
@@ -132,4 +133,64 @@ test('generic: replies', () => {
   assert.deepEqual(readGeneric({ code: 0, stdout: JSON.stringify({ result: { text: 'hi' } }), stderr: '' }, json), { ok: true, text: 'hi', reason: '' });
   assert.deepEqual(readGeneric({ code: 0, stdout: JSON.stringify({ other: 1 }), stderr: '' }, json), { ok: false, text: '', reason: 'no "result.text" in the reply' });
   assert.deepEqual(readGeneric({ code: 0, stdout: 'not json', stderr: '' }, json), { ok: false, text: '', reason: 'no "result.text" in the reply' });
+});
+
+// Records of a `muse exec --json` reply, in the shape Muse Code 1.5.5 writes. Only the fields
+// the adapter reads are filled in.
+const rec = (payload_type, payload, seq = 1) => JSON.stringify({ schema_version: 1, sequence: seq, record_type: 'event', payload_type, payload_schema_version: 1, payload });
+const USAGE = rec('run.usage', { kind: 'run_usage', models: [{ model: 'muse-spark-1.2', input_tokens: 5762, cached_tokens: 0, output_tokens: 120, reasoning_tokens: 300, calls: 1 }], calls: 1 });
+const ANSWER = (text) => [
+  rec('turn.input.user', { kind: 'turn_input_user', prompt: 'P' }, 3),
+  rec('task.lifecycle.proposed', { kind: 'task_lifecycle', event: { kind: 'proposed', task_kind: 'model.muse-spark.response' } }, 6),
+  rec('run.output.delta', { kind: 'run_output_delta', text }, 10),
+  USAGE,
+  rec('run.terminal.completed', { kind: 'run_terminal', terminal: 'completed', text, reason: null }, 18),
+].join('\n');
+
+test('muse: the turn takes the prompt from a file, with the tools off and a review nobody answers', () => {
+  const args = museArgs({ promptFile: '/room/cwd/prompt.txt', cwd: '/room/cwd' });
+  assert.deepEqual(args.slice(0, 2), ['exec', '--json']);
+  assert.equal(after(args, '--prompt-file'), '/room/cwd/prompt.txt');
+  assert.equal(after(args, '--workspace'), '/room/cwd');
+  assert.equal(after(args, '--approval-mode'), 'untrusted');
+  assert.equal(after(args, '--approval-judge'), 'off');
+  for (const f of MUSE_TOOLS_OFF) assert.ok(args.includes(f), f);
+  for (const f of MUSE_TOOLS_OFF) assert.ok(['--disable-shell', '--disable-write', '--disable-web-tools', '--disable-request-user-input', '--disable-reminders', '--no-foreign-personal-context', '--no-session-log'].includes(f), `${f} is not one Muse Code knows`);
+  for (const f of ['--yolo', '--disable-approval', '--disable-sandbox', '--trust-workspace', '--model', '--reasoning-effort', '--max-model-steps', '--permission-profile']) {
+    assert.equal(args.includes(f), false, f);
+  }
+});
+
+test('muse: the model, the effort and the step bound go in only when they are set', () => {
+  const args = museArgs({ promptFile: '/p', cwd: '/c', model: 'muse-spark-1.3', effort: 'low', maxSteps: 4 });
+  assert.equal(after(args, '--model'), 'muse-spark-1.3');
+  assert.equal(after(args, '--reasoning-effort'), 'low');
+  assert.equal(after(args, '--max-model-steps'), '4');
+  assert.equal(museArgs({ promptFile: '/p', cwd: '/c', maxSteps: 0 }).includes('--max-model-steps'), false);
+});
+
+test('muse: Muse takes the room\'s settings folder, and the launcher does not update', () => {
+  assert.deepEqual(museEnv('/room/data/muse-home'), { XDG_CONFIG_HOME: '/room/data/muse-home', MUSE_NO_AUTO_UPDATE: '1' });
+  assert.deepEqual(museEnv(null), { MUSE_NO_AUTO_UPDATE: '1' });
+});
+
+test('muse: replies', () => {
+  const ok = { code: 0, stdout: ANSWER('{"action":"say","messages":["OK"]}'), stderr: 'muse: workspace root: /x (cwd default)' };
+  assert.deepEqual(readMuse(ok), { ok: true, toolCalls: 0, usage: { in: 5762, out: 420 }, text: '{"action":"say","messages":["OK"]}', reason: '' });
+  assert.equal(readMuse({ code: 0, stdout: ANSWER('x').replace(USAGE, ''), stderr: '' }).usage, null, 'no usage record, no numbers');
+  const tool = { code: 0, stdout: [rec('tool.call.requested', { tool: 'read_file' }, 7), ANSWER('done')].join('\n'), stderr: '' };
+  assert.equal(readMuse(tool).reason, 'used tools or agents 1 time(s)', 'the reply reads fine, so chat() has to go by the count');
+  const agents = { code: 0, stdout: [
+    rec('task.lifecycle.proposed', { event: { kind: 'proposed', task_kind: 'reminder.agent.goal-reminder' } }),
+    rec('task.lifecycle.proposed', { event: { kind: 'proposed', task_kind: 'tool.read_file' } }),
+    rec('approval.requested', {}),
+    ANSWER('done'),
+  ].join('\n'), stderr: '' };
+  assert.equal(readMuse(agents).toolCalls, 3, 'a reminder agent, a tool task and an approval request all count');
+  const failed = { code: 1, stdout: [USAGE, rec('run.terminal.failed', { kind: 'run_terminal', terminal: 'failed', text: '', reason: 'model error' })].join('\n'), stderr: '' };
+  assert.deepEqual(readMuse(failed), { ok: false, toolCalls: 0, usage: { in: 5762, out: 420 }, text: '', reason: 'status=failed model error' });
+  assert.equal(readMuse({ code: 0, stdout: ANSWER('half').replace('"terminal":"completed"', '"terminal":"stepLimit"'), stderr: '' }).reason, 'status=stepLimit', 'a run that stopped early is not a reply');
+  assert.deepEqual(readMuse({ code: 1, stdout: 'not logged in', stderr: '' }), { ok: false, toolCalls: 0, usage: null, text: '', reason: 'status=no reply' });
+  assert.equal(readMuse({ code: -2, timedOut: true, stdout: ANSWER('x').split('\n')[0], stderr: '' }).reason, 'status=incomplete', 'killed before the run ended');
+  assert.equal(readMuse({ code: -2, timedOut: true, stdout: '', stderr: '' }).reason, 'status=timeout');
 });

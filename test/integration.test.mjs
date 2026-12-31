@@ -16,8 +16,9 @@ const FAKE = path.join(ROOT, 'test', 'fake-cli.mjs');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Starts the server (room off) in a fresh folder with the given extra members. The built-in members are
-// switched off: a test must not call a real CLI. Returns { get, post, log, member }.
-async function startRoom(t, members) {
+// switched off: a test must not call a real CLI. env is added to the server's environment and config
+// to its config.json. Returns { get, post, log, member }.
+async function startRoom(t, members, { env = {}, config = {} } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chatroom-test-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const base = `http://127.0.0.1:${port}`;
@@ -26,9 +27,10 @@ async function startRoom(t, members) {
   fs.writeFileSync(configFile, JSON.stringify({
     port, speed: 'fast', autoSleepMinutes: 0, spark: { enabled: false },
     members: { claude: off, gpt: off, grok: off, gemini: off, ...members },
+    ...config,
   }));
   const server = spawn(process.execPath, [path.join(ROOT, 'server.mjs')], {
-    env: { ...process.env, CHATROOM_HOME: home, CHATROOM_CONFIG: configFile, PORT: String(port) },
+    env: { ...process.env, ...env, CHATROOM_HOME: home, CHATROOM_CONFIG: configFile, PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -61,7 +63,7 @@ const standin = {
   adapter: 'generic', name: 'Stand-in', maker: 'test', aliases: ['standin'], enabled: true,
   cli: { bin: process.execPath, args: [FAKE], promptVia: 'stdin' },
 };
-const said = (s, id) => s.messages.find((m) => m.from === id && m.text.includes('FAKE-REPLY'));
+const said = (s, id, mark = 'FAKE-REPLY') => s.messages.find((m) => m.from === id && m.text.includes(mark));
 
 test('a member added through config.json takes part in the room', { timeout: 120000 }, async (t) => {
   const room = await startRoom(t, { standin });
@@ -115,4 +117,38 @@ test('a member set to answer when called stays quiet until it is called', { time
   s = await room.until((x) => said(x, 'quiet'));
   assert.ok(said(s, 'quiet'), `Quiet did not answer when called:\n${room.log}`);
   assert.equal(s.members.find((m) => m.id === 'quiet').calls, 1);
+});
+
+// The Muse preset pins the call (lib/adapters/muse.mjs). The stand-in reports what it was
+// given, so the test checks the pin, not the stand-in's word for it.
+test('a Muse member gets the prompt in a file, the user\'s Muse settings stay out, and the login reaches it', { timeout: 120000, skip: process.platform === 'win32' ? 'the login is shared with a symlink' : false }, async (t) => {
+  // The user's own Muse folder: a login, and a settings file that must not reach the member.
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-config-'));
+  fs.mkdirSync(path.join(real, 'muse'));
+  fs.writeFileSync(path.join(real, 'muse', 'auth.json'), '{"providers":{"meta":{"mechanism":"oauth","access_token":"login"}}}');
+  fs.writeFileSync(path.join(real, 'muse', 'settings.json'), '{"schema_version":1}');
+  t.after(() => fs.rmSync(real, { recursive: true, force: true }));
+  const muse = { adapter: 'muse', name: 'Muse', maker: 'test', enabled: true };
+  const room = await startRoom(t, { muse }, { env: { XDG_CONFIG_HOME: real }, config: { bins: { muse: path.join(ROOT, 'test', 'fake-muse.mjs') } } });
+  let s = await room.state();
+  assert.deepEqual(s.room.ids, ['claude', 'gpt', 'grok', 'gemini', 'muse']);
+  const me = s.members.find((m) => m.id === 'muse');
+  assert.equal(me.enabled, true);
+  assert.equal(me.available, true);
+  assert.equal(me.cli, 'Muse Code 0.0.0 (test)');
+
+  assert.equal((await room.post('/api/room', { running: true })).status, 200);
+  assert.equal((await room.post('/api/send', { text: '@muse 들리니?' })).status, 200);
+  s = await room.until((x) => said(x, 'muse', 'FAKE-MUSE'));
+  const reply = said(s, 'muse', 'FAKE-MUSE');
+  assert.ok(reply, `the member's reply never reached the chat:\n${room.log}`);
+  assert.match(reply.text, /^FAKE-MUSE seen=#\d+ by=/, 'the prompt file held the chat history');
+  for (const fact of ['approval=untrusted', 'judge=off', 'update=off', 'settings=isolated', 'auth=linked', 'tools=off', 'model=default', 'effort=low', 'steps=4']) {
+    assert.ok(reply.text.includes(fact), `${fact} is missing from: ${reply.text}`);
+  }
+  assert.ok(Number(reply.text.match(/promptChars=(\d+)/)[1]) > 500, `the member got a thin prompt: ${reply.text}`);
+  const after = s.members.find((m) => m.id === 'muse');
+  assert.equal(after.calls, 1);
+  assert.equal(after.lastError, '');
+  assert.deepEqual(after.lastUsage, { in: 1234, out: 63 }, 'input tokens, and output plus reasoning tokens');
 });
