@@ -65,6 +65,7 @@ const DEFAULT_CFG = {
     openclaw: { model: '', thinking: 'low', boost: null },
     zcode: { model: '', boost: null },
     muse: { model: '', effort: 'low', maxSteps: 4, boost: null },
+    hermes: { model: '', boost: null },
   },
 };
 

@@ -1,7 +1,7 @@
 // The whole room end to end, without calling a model: the real server starts in an empty
 // folder with stand-in members (test/fake-cli.mjs, attached through the generic adapter),
 // the owner writes, and the members' replies have to reach the chat.
-// Run with: node --test test/
+// Run with: node --test test/*.test.mjs
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -151,4 +151,32 @@ test('a Muse member gets the prompt in a file, the user\'s Muse settings stay ou
   assert.equal(after.calls, 1);
   assert.equal(after.lastError, '');
   assert.deepEqual(after.lastUsage, { in: 1234, out: 63 }, 'input tokens, and output plus reasoning tokens');
+});
+
+// The Hermes preset pins the call (lib/adapters/hermes.mjs). The stand-in reports what it was
+// given, so the test checks the pin, not the stand-in's word for it.
+test('a Hermes member gets the prompt in a file, and the CLI is given no toolset', { timeout: 120000 }, async (t) => {
+  const hermes = { adapter: 'hermes', name: 'Hermes', maker: 'test', enabled: true };
+  const room = await startRoom(t, { hermes }, { config: { bins: { hermes: path.join(ROOT, 'test', 'fake-hermes.mjs') }, agents: { hermes: { model: 'nvidia/test' } } } });
+  let s = await room.state();
+  assert.deepEqual(s.room.ids, ['claude', 'gpt', 'grok', 'gemini', 'hermes']);
+  const me = s.members.find((m) => m.id === 'hermes');
+  assert.equal(me.enabled, true);
+  assert.equal(me.available, true);
+  assert.equal(me.cli, 'Hermes Agent 0.0.0 (test) · stable · local 0000000', 'the first line of what the CLI says about itself');
+
+  assert.equal((await room.post('/api/room', { running: true })).status, 200);
+  assert.equal((await room.post('/api/send', { text: '@hermes 들리니?' })).status, 200);
+  s = await room.until((x) => said(x, 'hermes', 'FAKE-HERMES'));
+  const reply = said(s, 'hermes', 'FAKE-HERMES');
+  assert.ok(reply, `the member's reply never reached the chat:\n${room.log}`);
+  assert.match(reply.text, /^FAKE-HERMES seen=#\d+ by=/, 'the prompt file held the chat history');
+  for (const fact of ['toolsets=none', 'turns=1', 'fresh=yes', 'model=nvidia/test']) {
+    assert.ok(reply.text.includes(fact), `${fact} is missing from: ${reply.text}`);
+  }
+  assert.ok(Number(reply.text.match(/promptChars=(\d+)/)[1]) > 500, `the member got a thin prompt: ${reply.text}`);
+  const after = s.members.find((m) => m.id === 'hermes');
+  assert.equal(after.calls, 1);
+  assert.equal(after.lastError, '');
+  assert.deepEqual(after.lastUsage, { in: 2345, out: 78 });
 });

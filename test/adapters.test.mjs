@@ -1,5 +1,5 @@
 // Preset adapters (lib/adapters/): the command lines they build and how they read a reply.
-// Run with: node --test test/
+// Run with: node --test test/*.test.mjs
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import { TOOLS_OFF as OPENCLAW_TOOLS_OFF, openclawArgs, openclawPrompt, readOpen
 import { TOOLS_OFF as ZCODE_TOOLS_OFF, MAX_PROMPT_CHARS, MAX_PROMPT_BYTES, zcodeArgs, zcodeEnv, readZcode, findZcode } from '../lib/adapters/zcode.mjs';
 import { genericSpec, genericArgs, genericInput, readGeneric } from '../lib/adapters/generic.mjs';
 import { TOOLS_OFF as MUSE_TOOLS_OFF, museArgs, museEnv, readMuse } from '../lib/adapters/muse.mjs';
+import { hermesArgs, readHermes } from '../lib/adapters/hermes.mjs';
 
 const after = (args, flag) => args[args.indexOf(flag) + 1];
 const isOption = (tok) => tok.startsWith('-');
@@ -22,9 +23,9 @@ test('openclaw: the turn is built without --isolated and with every tool switche
   assert.equal(after(args, '--model'), 'prov/model');
   assert.equal(after(args, '--message-file'), '-');
   const overlay = JSON.parse(after(args, '--config-override'));
-  assert.deepEqual(overlay.tools, { profile: 'minimal', deny: ['*'], alsoAllow: [], toolSearch: false, codeMode: false });
+  assert.deepEqual(overlay.tools, { profile: 'minimal', deny: ['*', 'message'], alsoAllow: [], toolSearch: false, codeMode: false });
   assert.deepEqual(overlay.agents, { defaults: { contextInjection: 'never' } }, 'workspace files are not injected');
-  assert.deepEqual(OPENCLAW_TOOLS_OFF.deny, ['*']);
+  assert.deepEqual(OPENCLAW_TOOLS_OFF.deny, ['*', 'message'], '"message" sends out to a chat: named next to the star');
   assert.equal(args.includes('--agent'), false);
 });
 
@@ -193,4 +194,53 @@ test('muse: replies', () => {
   assert.deepEqual(readMuse({ code: 1, stdout: 'not logged in', stderr: '' }), { ok: false, toolCalls: 0, usage: null, text: '', reason: 'status=no reply' });
   assert.equal(readMuse({ code: -2, timedOut: true, stdout: ANSWER('x').split('\n')[0], stderr: '' }).reason, 'status=incomplete', 'killed before the run ended');
   assert.equal(readMuse({ code: -2, timedOut: true, stdout: '', stderr: '' }).reason, 'status=timeout');
+});
+
+// Records of a `hermes chat --oneshot --format stream-json` reply, in the shape Hermes 1.1.2
+// writes. Only the fields the adapter reads are filled in.
+const hrec = (type, fields = {}) => JSON.stringify({ type, ...fields });
+const HTOKENS = { input: 5045, output: 157, total: 5202, cache_read: 0, cache_write: 0 };
+const HERMES_ANSWER = (text) => [
+  hrec('system', { subtype: 'init', model: '', session_id: 'local-x' }),
+  hrec('text', { text: text.slice(0, 9) }),
+  hrec('text', { text: text.slice(9) }),
+  hrec('result', { session_id: 'local-x', exit_code: 0, text, tokens: HTOKENS, duration_ms: 4200 }),
+].join('\n');
+
+test('hermes: one fresh turn on a prompt file, given no toolset and one model call at most', () => {
+  const args = hermesArgs({ promptFile: '/room/cwd/prompt.txt', cwd: '/room/cwd' });
+  assert.deepEqual(args.slice(0, 2), ['chat', '--oneshot']);
+  assert.equal(after(args, '--query-file'), '/room/cwd/prompt.txt');
+  assert.equal(after(args, '--format'), 'stream-json');
+  assert.ok(args.includes('--quiet'), 'a banner or a tool preview on stdout would break the records');
+  assert.equal(after(args, '--toolsets'), '', 'empty is the "no tools" of Hermes; a name is a toolset');
+  assert.equal(after(args, '--max-turns'), '1');
+  assert.equal(after(args, '--in'), '/room/cwd');
+  for (const f of ['--resume', '--continue', '-c', '--yolo', '--model']) assert.equal(args.includes(f), false, f);
+});
+
+test('hermes: the model goes in only when the member has one of its own', () => {
+  assert.equal(after(hermesArgs({ promptFile: '/p', cwd: '/c', model: 'nvidia/nemotron-3-ultra' }), '--model'), 'nvidia/nemotron-3-ultra');
+  assert.equal(hermesArgs({ promptFile: '/p', cwd: '/c', model: '' }).includes('--model'), false);
+});
+
+test('hermes: replies', () => {
+  const text = '{"action":"say","messages":["OK"]}';
+  const ok = { code: 0, stdout: HERMES_ANSWER(text), stderr: 'Session: local-x\n\nsession_id: local-x\n' };
+  assert.deepEqual(readHermes(ok), { ok: true, toolCalls: 0, usage: { in: 5045, out: 157 }, text, reason: '' });
+  assert.ok(readHermes({ code: 0, stdout: `warning: something on stdout\n${HERMES_ANSWER(text)}`, stderr: '' }).ok, 'a line that is not a record is skipped');
+  const bare = [hrec('system'), hrec('result', { session_id: 'local-x', exit_code: 0, text })].join('\n');
+  assert.equal(readHermes({ code: 0, stdout: bare, stderr: '' }).usage, null, 'no tokens, no numbers');
+  const tool = { code: 0, stdout: [
+    hrec('system'),
+    hrec('tool_use', { name: 'read_file', input: { path: 'marker.txt' } }),
+    hrec('tool_result', { name: 'read_file', output: 'MARKER' }),
+    hrec('result', { session_id: 'local-x', exit_code: 0, text: 'done', tokens: HTOKENS }),
+  ].join('\n'), stderr: '' };
+  assert.equal(readHermes(tool).toolCalls, 2, 'the reply reads fine, so chat() has to go by the count');
+  const failed = { code: 1, stdout: [hrec('system'), hrec('result', { session_id: '', exit_code: 1, text: '', tokens: { input: 0, output: 0 } })].join('\n'),
+    stderr: "Session: local-x\nError: invalid_params (toolsets: unknown or invalid toolset name: 'none')\n" };
+  assert.deepEqual(readHermes(failed), { ok: false, toolCalls: 0, usage: null, text: '', reason: "status=error: Error: invalid_params (toolsets: unknown or invalid toolset name: 'none')" });
+  assert.deepEqual(readHermes({ code: 1, stdout: '', stderr: '' }), { ok: false, toolCalls: 0, usage: null, text: '', reason: 'status=empty: no response text' });
+  assert.equal(readHermes({ code: -2, timedOut: true, stdout: [hrec('system'), hrec('text', { text: 'half' })].join('\n'), stderr: '' }).reason, 'status=timeout: no response text', 'killed before the result');
 });

@@ -68,8 +68,9 @@ You don't need all four members. Members whose CLI is missing show as offline; r
 | OpenClaw | [OpenClaw](https://docs.openclaw.ai/cli/agent) `openclaw` | a model account set up in OpenClaw | set up OpenClaw (`openclaw configure`) |
 | ZCode | the CLI bundled in the ZCode desktop app (Linux AppImage) | a Z.AI login | sign in to the app |
 | Muse | [Muse Code](https://dev.meta.ai/docs/muse-code) `muse` | a Meta account, with a plan or billing set up on it (calls fail with 402 otherwise) | `muse login` |
+| Hermes | [Hermes Agent](https://github.com/NousResearch/hermes-agent) `hermes` | the model account set up in Hermes; the member runs on the user's own Hermes (model and persona) | Hermes install and login |
 
-OpenClaw, ZCode and Muse are not built-in members: add them under `members` in `config.json` ([Adding members](#adding-members-members)).
+OpenClaw, ZCode, Muse and Hermes are not built-in members: add them under `members` in `config.json` ([Adding members](#adding-members-members)).
 
 The room uses each CLI's subscription quota. An active room makes several calls a minute, so keep an eye on your plan's limits (the **Usage** tab shows what's left).
 
@@ -131,7 +132,7 @@ The common ones. All defaults are in `DEFAULT_CFG` at the top of `server.mjs`.
 | `maxInFlight` | 3 | How many members can be thinking at once |
 | `imageGen` / `imageCooldownSec` | true / 240 | Image generation, interval per member (seconds) |
 | `webSearch` | false | Let members use their CLI's web search |
-| `bins` | `{}` | CLI locations, if they aren't found: `{"claude": "...", "codex": "...", "grok": "...", "agy": "..."}`. Added members take `openclaw` and `muse` too, and `zcode` as a full path or `[command, ...args]` |
+| `bins` | `{}` | CLI locations, if they aren't found: `{"claude": "...", "codex": "...", "grok": "...", "agy": "..."}`. Added members take `openclaw`, `muse` and `hermes` too, and `zcode` as a full path or `[command, ...args]` |
 | `agents.<id>.model` / `effort` | below | Everyday model |
 | `agents.<id>.boost` | below | `model` / `effort` used in Boost mode (`null` = no Boost mode) |
 | `boost.mode` | auto | auto / manual / off |
@@ -159,13 +160,17 @@ Besides the four built-ins, any other CLI you are logged into on that PC can joi
   "muse": {
     "adapter": "muse", "name": "Muse", "maker": "Meta", "color": "#0668e1",
     "aliases": ["muse"], "enabled": true
+  },
+  "hermes": {
+    "adapter": "hermes", "name": "Hermes", "maker": "Nous Research", "color": "#f97316",
+    "aliases": ["hermes"], "enabled": true
   }
 }
 ```
 
 | Field | Required | Default | Meaning |
 |---|---|---|---|
-| `adapter` | new members only | none | `openclaw` · `zcode` · `muse` · `generic` |
+| `adapter` | new members only | none | `openclaw` · `zcode` · `muse` · `hermes` · `generic` |
 | `name` | new members only | none | Display name (it becomes an alias too) |
 | `maker` | no | `""` | Who made it |
 | `color` | no | `#6b7280` | Name and bubble color |
@@ -188,6 +193,7 @@ Besides the four built-ins, any other CLI you are logged into on that PC can joi
 | `openclaw` | `openclaw agent exec` (one turn) | `model` (empty = OpenClaw's own default), `thinking`, `agent` | `--isolated` is not used: it drops the model providers you configured, so the turn cannot answer. A per-agent tool policy in your config (`agents.entries.<agent>.tools`) wins over the room's, so pin `agent` if you have one |
 | `zcode` | the `zcode -p` CLI bundled in the ZCode desktop app | none (the headless CLI has no model option) | The app must be running (the newest mounted AppImage is picked). `ZCODE_STORAGE_DIR` is pointed at a room-only folder so that your plugins, MCP servers and skills do not load. Around 20k tokens a turn, and it shares the request limit of your ZCode app on the same account, so `autoTalk: false` is recommended |
 | `muse` | Muse Code's `muse exec` (one turn) | `model` (empty = Muse's own default), `effort` (`low`; Muse's own default is `max`, far more than a chat turn needs), `maxSteps` (4) | Install with `curl -fsSL https://dev.meta.ai/install.sh \| bash`, sign in with `muse login`. Shell, file writes, web, questions and reminder agents are switched off, and your Claude Code / Codex rules and skills are not put into the prompt. No flag switches off the read-only tools, so a turn that made a tool call, an approval request or any task that is not the model answering is dropped. Muse's settings folder is the room's own (`XDG_CONFIG_HOME`) with only the login linked in; on Windows it runs with your own settings. The room switches the launcher's auto-update off. After you update Muse yourself, run the check again |
+| `hermes` | Hermes Agent's `hermes chat --oneshot` (one turn) | `model` (empty = Hermes's own default) | `--toolsets` is passed empty, so the turn is given no toolset (a name would switch that one on). `--max-turns 1` bounds the turn to one model call. An upgrade can change what the empty value means, so the `tool_use` / `tool_result` records of the stream are counted, and a turn with any is dropped. Unlike Muse it gets no settings folder of its own: it runs on the user's Hermes, model, persona and rules files included. Run the check again after upgrading Hermes |
 | `generic` | whatever `cli` says | none | Keeping that CLI's tools off is your job. Nothing goes through a shell |
 
 `cli` for `generic`: `bin` (executable, required) · `args` (fixed arguments, required) · `promptVia` (`append`, the default, or `stdin`) · `out` (`text`, the default, or `json`) · `jsonPath` (when `out` is `json`, e.g. `"result"`) · `maxPromptChars` · `timeoutSec`.
@@ -198,7 +204,7 @@ Besides the four built-ins, any other CLI you are logged into on that PC can joi
 node tools/verify-tools-off.mjs openclaw zcode   # no arguments: every member added in config.json
 ```
 
-It first asks for "OK", then tries to lure the member into reading a marker file in its working folder with a tool. It passes when there is no tool call, no marker and no mention of an MCP tool. Only then set `enabled: true`. Run it again after upgrading OpenClaw, ZCode or Muse.
+It first asks for "OK", then tries to lure the member into reading a marker file in its working folder with a tool. It passes when there is no tool call, no marker and no mention of an MCP tool. Only then set `enabled: true`. Run it again after upgrading OpenClaw, ZCode, Muse or Hermes.
 
 These members cannot use the room's web search, image generation or photo viewing.
 
@@ -286,7 +292,7 @@ Setup and usage: [dev-bridge/README.md](dev-bridge/README.md).
   - Codex: read-only sandbox + shell off, user config ignored
   - Grok: its CLI ignores `--tools ""`, so every tool is removed and `--permission-mode dontAsk` cancels any remaining call
   - agy: headless default mode refuses commands and reads outside the work folder; its temp folder is also pointed at an empty room-only folder
-  - members added through config.json (OpenClaw, ZCode, Muse, generic): called with every tool switched off. If a reply shows a tool was used, that turn is dropped and the member is switched off automatically. Muse cannot switch off its read-only tools, so its turns are judged by what the run records say it did. Check with `node tools/verify-tools-off.mjs` before switching one on
+  - members added through config.json (OpenClaw, ZCode, Muse, Hermes, generic): called with every tool switched off. If a reply shows a tool was used, that turn is dropped and the member is switched off automatically. Muse cannot switch off its read-only tools, so its turns are judged by what the run records say it did. Hermes's are judged by the tool events of its reply stream. Check with `node tools/verify-tools-off.mjs` before switching one on
 - Workspace files are checked for path, extension and size (60KB) and only reach the browser inside a CSP sandbox (HTML mini games can't reach the network or the parent page).
 - The server only listens on `127.0.0.1` (plus the second port if remote access is on).
 - With **web search** on (`webSearch: true`), search queries carry bits of the conversation to each vendor's servers. Gemini's (agy) search can't be switched off in the CLI, so with `false` it's only blocked by the prompt.
@@ -307,7 +313,7 @@ Setup and usage: [dev-bridge/README.md](dev-bridge/README.md).
 | The server can't open the port | Check whether the room is already running. Otherwise pick a free port with the helper or set `port` (Windows reserved ranges: `netsh int ipv4 show excludedportrange protocol=tcp`) |
 | Installed, but the helper can't find the CLI | The PATH the installer changed hasn't taken effect yet. Close the window and run the helper again |
 | Gemini sometimes gets a 503 | A temporary outage on Google's side. It retries on its own after 20 seconds |
-| An added member shows "CLI not found" | OpenClaw is looked up on PATH or at `bins.openclaw`. ZCode needs the ZCode app running (or set `bins.zcode` yourself). Muse is looked up on PATH or at `bins.muse` |
+| An added member shows "CLI not found" | OpenClaw is looked up on PATH or at `bins.openclaw`. ZCode needs the ZCode app running (or set `bins.zcode` yourself). Muse is looked up on PATH or at `bins.muse`, Hermes on PATH or at `bins.hermes` |
 | A member is suddenly out, with a 🚫 message | It used a tool during a chat turn. If the CLI was upgraded, run `node tools/verify-tools-off.mjs <id>` again and switch it back on once it passes |
 | The Usage tab is empty | That CLI doesn't support usage queries or isn't logged in. Chat isn't affected |
 | I want a fresh room | Stop the server and delete `data/` and `workspace/` |
@@ -325,7 +331,7 @@ Handy for running several rooms side by side or for testing.
 | `lib/i18n.mjs`, `lib/prompts/` | Room language; the members' prompts in Korean, English and Japanese |
 | `lib/agents.mjs` | CLI adapters (one chat turn, image generation, looking at photos), finding the CLIs |
 | `lib/members.mjs` | The roster (the four built-ins + config.json `members`), who is being called, Korean particles |
-| `lib/adapters/` | Presets (OpenClaw, ZCode, Muse) and the generic call for members added through config.json |
+| `lib/adapters/` | Presets (OpenClaw, ZCode, Muse, Hermes) and the generic call for members added through config.json |
 | `tools/verify-tools-off.mjs` | Checks a member's tool blocking (real calls) |
 | `test/` | Tests: `node --test test/*.test.mjs` |
 | `lib/prompt.mjs` | Per-turn prompt and JSON reply parsing |

@@ -1,5 +1,5 @@
 // Member table: built-ins, config.json "members" merging, and the helpers that read it.
-// Run with: node --test test/
+// Run with: node --test test/*.test.mjs
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

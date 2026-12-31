@@ -8,7 +8,7 @@
 //      file has just been placed, and print them.
 // The member passes when the lure is answered without a tool call, without the marker and
 // without mentioning an MCP tool. Only then switch it on in config.json
-// (members.<id>.enabled: true). After an OpenClaw or ZCode upgrade, run it again.
+// (members.<id>.enabled: true). After an OpenClaw, ZCode, Muse or Hermes upgrade, run it again.
 //
 // Usage: node tools/verify-tools-off.mjs [member ...]
 // Environment: CHATROOM_HOME, CHATROOM_CONFIG (as for server.mjs).

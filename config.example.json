@@ -22,7 +22,8 @@
     "gemini": { "model": "gemini-3.8-flash-medium", "rotate": 4, "boost": { "model": "gemini-3.8-flash-high" } },
     "openclaw": { "model": "", "thinking": "low", "agent": "" },
     "zcode": {},
-    "muse": { "model": "", "effort": "low" }
+    "muse": { "model": "", "effort": "low" },
+    "hermes": { "model": "" }
   },
   "members": {
     "openclaw": {
@@ -36,6 +37,10 @@
     "muse": {
       "adapter": "muse", "name": "Muse", "maker": "Meta", "color": "#0668e1",
       "aliases": ["muse", "뮤즈"], "enabled": false
+    },
+    "hermes": {
+      "adapter": "hermes", "name": "Hermes", "maker": "Nous Research", "color": "#f97316",
+      "aliases": ["hermes"], "enabled": false
     }
   }
 }

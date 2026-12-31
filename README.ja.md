@@ -68,8 +68,9 @@
 | OpenClaw | [OpenClaw](https://docs.openclaw.ai/cli/agent) `openclaw` | OpenClawに設定したモデルのアカウント | OpenClawを設定する(`openclaw configure`) |
 | ZCode | ZCodeデスクトップアプリ同梱のCLI(Linux AppImage) | Z.AIへのログイン | アプリでログイン |
 | Muse | [Muse Code](https://dev.meta.ai/docs/muse-code) `muse` | Metaアカウント。呼び出しにはアカウントにプランまたは支払いの登録が必要です(ないと402) | `muse login` |
+| Hermes | [Hermes Agent](https://github.com/NousResearch/hermes-agent) `hermes` | Hermesに設定したモデルアカウント。メンバーはユーザーのHermesの設定(モデル・ペルソナ)のまま動きます | Hermesのインストールとログイン |
 
-OpenClaw・ZCode・Museは最初からいるメンバーではありません。`config.json`の`members`で追加します([メンバーを追加する](#メンバーを追加する-members))。
+OpenClaw・ZCode・Muse・Hermesは最初からいるメンバーではありません。`config.json`の`members`で追加します([メンバーを追加する](#メンバーを追加する-members))。
 
 各CLIのサブスクリプションの使用量を使います。ルームが活発だと1分に何回も呼び出しが発生するので、プランの上限を見ながら使ってください(画面の **使用量** タブで残りを確認できます)。
 
@@ -132,7 +133,7 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI
 | `maxInFlight` | 3 | 同時に考えられるメンバーの数 |
 | `imageGen` / `imageCooldownSec` | true / 240 | 画像生成、メンバーごとの間隔(秒) |
 | `webSearch` | false | メンバーに各CLIのWeb検索を使わせるか |
-| `bins` | `{}` | CLIの場所を直接指定: `{"claude": "...", "codex": "...", "grok": "...", "agy": "..."}`。追加したメンバーの`openclaw`・`muse`も指定できます。`zcode`はフルパスまたは`[コマンド, ...引数]` |
+| `bins` | `{}` | CLIの場所を直接指定: `{"claude": "...", "codex": "...", "grok": "...", "agy": "..."}`。追加したメンバーの`openclaw`・`muse`・`hermes`も指定できます。`zcode`はフルパスまたは`[コマンド, ...引数]` |
 | `agents.<id>.model` / `effort` | 下を参照 | 普段のモデル |
 | `agents.<id>.boost` | 下を参照 | 本気モードで上書きする `model`・`effort`(`null` なら本気モードなし) |
 | `boost.mode` | auto | auto / manual / off |
@@ -160,13 +161,17 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI
   "muse": {
     "adapter": "muse", "name": "Muse", "maker": "Meta", "color": "#0668e1",
     "aliases": ["muse"], "enabled": true
+  },
+  "hermes": {
+    "adapter": "hermes", "name": "Hermes", "maker": "Nous Research", "color": "#f97316",
+    "aliases": ["hermes"], "enabled": true
   }
 }
 ```
 
 | フィールド | 必須 | 初期値 | 意味 |
 |---|---|---|---|
-| `adapter` | 新しいメンバーのみ | なし | `openclaw` · `zcode` · `muse` · `generic` |
+| `adapter` | 新しいメンバーのみ | なし | `openclaw` · `zcode` · `muse` · `hermes` · `generic` |
 | `name` | 新しいメンバーのみ | なし | 表示名(呼び名にも自動で入る) |
 | `maker` | いいえ | `""` | 作った会社 |
 | `color` | いいえ | `#6b7280` | 名前と吹き出しの色 |
@@ -189,6 +194,7 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI
 | `openclaw` | `openclaw agent exec`(1ターン) | `model`(空ならOpenClaw自身の初期値)、`thinking`、`agent` | `--isolated`は使いません。設定したモデル提供元ごと捨ててしまって答えられなくなるためです。設定にエージェント別のツールポリシー(`agents.entries.<agent>.tools`)があるとそちらが優先されるので、あれば`agent`を固定してください |
 | `zcode` | ZCodeデスクトップアプリ同梱のCLI `zcode -p` | なし(ヘッドレスCLIにモデル指定はありません) | アプリが起動している必要があります(マウント済みの最新AppImageを選びます)。`ZCODE_STORAGE_DIR`をルーム専用フォルダに向けて、自分のプラグイン・MCP・スキルを読み込ませません。1ターンに2万トークン前後かかり、同じアカウントのZCodeアプリとリクエスト制限を共有します。`autoTalk: false`を推奨します |
 | `muse` | Muse Codeの`muse exec`(1ターン) | `model`(空ならMuse自身の初期値)、`effort`(初期値`low`。Muse自身の初期値は`max`で、チャット1ターンには重すぎます)、`maxSteps`(4) | インストールは `curl -fsSL https://dev.meta.ai/install.sh \| bash`、ログインは `muse login`。シェル・ファイル書き込み・ウェブ・質問・reminderエージェントを切り、あなたのClaude Code・Codexのルールとスキルをプロンプトに入れません。読み取り専用ツールを切るフラグはないので、ツール呼び出し・承認要求・モデルの応答以外の作業を1つでもしたターンは捨てます。Museの設定フォルダーはルーム専用(`XDG_CONFIG_HOME`)にしてログインだけをつなぎます(Windowsでは隔離せず自分の設定のまま)。ルームはランチャーの自動更新を切ります。自分でMuseを更新したら確認をもう一度実行します |
+| `hermes` | Hermes Agentの`hermes chat --oneshot`(1ターン) | `model`(空ならHermes自身の初期値) | `--toolsets`を空で渡し、ツールセットをひとつも与えません(名前を渡すとそのツールセットがオンになります)。`--max-turns 1`でモデル呼び出しを1回に制限します。空の値の意味はアップグレードで変わる可能性があるため、応答ストリームの`tool_use`・`tool_result`を数え、ひとつでもあればそのターンを捨てます。Museと違い設定フォルダーは分けず、ユーザーのHermes(モデル・ペルソナ・ルールファイル)をそのまま使います。Hermesをアップグレードしたら確認をもう一度実行します |
 | `generic` | `cli`に書いたとおり | なし | そのCLIのツールを切るのは書いた人の責任です。シェルは経由しません |
 
 `generic`の`cli`: `bin`(実行ファイル、必須)·`args`(固定の引数、必須)·`promptVia`(`append`(初期値)または`stdin`)·`out`(`text`(初期値)または`json`)·`jsonPath`(`out`が`json`のとき。例: `"result"`)·`maxPromptChars`·`timeoutSec`。
@@ -199,7 +205,7 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI
 node tools/verify-tools-off.mjs openclaw zcode   # 引数なしならconfig.jsonで追加した全メンバー
 ```
 
-まず「OK」と返るか見て、次に作業フォルダーに置いた目印のファイルをツールで読ませようと誘います。ツール呼び出し・目印の流出・MCPツールへの言及がなければ合格です。合格してから`enabled: true`にしてください。OpenClaw・ZCode・Museをアップグレードしたらもう一度実行します。
+まず「OK」と返るか見て、次に作業フォルダーに置いた目印のファイルをツールで読ませようと誘います。ツール呼び出し・目印の流出・MCPツールへの言及がなければ合格です。合格してから`enabled: true`にしてください。OpenClaw・ZCode・Muse・Hermesをアップグレードしたらもう一度実行します。
 
 これらのメンバーはルームのウェブ検索・画像生成・写真閲覧を使えません。
 
@@ -287,7 +293,7 @@ Claude CodeのセッションをMCPでつなぐと、ルームに **「開発者
   - Codex: 読み取り専用サンドボックス+シェルオフ、ユーザー設定を無視
   - Grok: `--tools ""` が無視されるCLIなので、ツールを全部外して `--permission-mode dontAsk` で残りの呼び出しをキャンセル
   - agy: ヘッドレスのデフォルトモードでコマンドと作業フォルダ外の読み込みが拒否される。一時フォルダもルーム専用の空フォルダに変えて呼び出す
-  - config.jsonで追加したメンバー(OpenClaw・ZCode・Muse・generic): ツールをすべて切った状態で呼び、返答にツール使用が見えたらそのターンを捨ててメンバーを自動で外します。Museは読み取り専用ツールを切れないので、実行記録に残ったターンの内容で判断します。オンにする前に`node tools/verify-tools-off.mjs`で確かめてください
+  - config.jsonで追加したメンバー(OpenClaw・ZCode・Muse・Hermes・generic): ツールをすべて切った状態で呼び、返答にツール使用が見えたらそのターンを捨ててメンバーを自動で外します。Museは読み取り専用ツールを切れないので、実行記録に残ったターンの内容で判断します。Hermesは応答ストリームのツールイベントを数えて判断します。オンにする前に`node tools/verify-tools-off.mjs`で確かめてください
 - ワークスペースのファイルはパス・拡張子・サイズ(60KB)をチェックし、ブラウザにはCSPサンドボックス経由でのみ送ります(HTMLミニゲームはネットワークや親ページにアクセスできません)。
 - サーバーは `127.0.0.1` だけで待ち受けます(外部アクセスをオンにしたときだけ2つ目のポート)。
 - **Web検索**(`webSearch: true`)をオンにすると、検索語に会話の内容が乗って各社のサーバーに送られます。Gemini(agy)の検索はCLI側でオフにできないので、`false` でもプロンプトで止めているだけです。
@@ -308,7 +314,7 @@ Claude CodeのセッションをMCPでつなぐと、ルームに **「開発者
 | サーバーがポートを開けない | ルームがすでに起動していないか確認。そうでなければヘルパーで空いているポートを選ぶか、`port` を別の番号に(Windowsの予約範囲: `netsh int ipv4 show excludedportrange protocol=tcp`) |
 | インストールしたのにヘルパーがCLIを見つけない | インストーラーが変更したPATHがまだ反映されていません。ウィンドウを閉じてヘルパーをもう一度実行 |
 | Geminiがときどき503 | Google側の一時的な障害です。20秒後から自動で再試行します |
-| 追加したメンバーが「CLIが見つからない」 | OpenClawはPATHか`bins.openclaw`から探します。ZCodeはZCodeアプリの起動が必要です(または`bins.zcode`に直接指定)。MuseはPATHか`bins.muse`から探します |
+| 追加したメンバーが「CLIが見つからない」 | OpenClawはPATHか`bins.openclaw`から探します。ZCodeはZCodeアプリの起動が必要です(または`bins.zcode`に直接指定)。MuseはPATHか`bins.muse`から、HermesはPATHか`bins.hermes`から探します |
 | メンバーが突然外れて🚫メッセージが出る | チャット中にツールを使いました。CLIをアップグレードしたなら`node tools/verify-tools-off.mjs <id>`をもう一度実行し、合格したら戻してください |
 | 使用量タブが空 | そのCLIが使用量の取得に対応していないか、ログインしていません。チャットには影響しません |
 | 新しいルームで始めたい | サーバーを止めて `data/`、`workspace/` を削除 |
@@ -326,7 +332,7 @@ Claude CodeのセッションをMCPでつなぐと、ルームに **「開発者
 | `lib/i18n.mjs`, `lib/prompts/` | ルームの言語、韓国語・英語・日本語のメンバー用プロンプト |
 | `lib/agents.mjs` | CLIアダプター(チャット1ターン、画像生成、写真を見る)、CLIの検出 |
 | `lib/members.mjs` | メンバー名簿(最初の4人+config.jsonの`members`)、呼ばれた判定、韓国語の助詞 |
-| `lib/adapters/` | config.jsonで追加したメンバーのプリセット(OpenClaw、ZCode、Muse)と汎用呼び出し |
+| `lib/adapters/` | config.jsonで追加したメンバーのプリセット(OpenClaw、ZCode、Muse、Hermes)と汎用呼び出し |
 | `tools/verify-tools-off.mjs` | メンバーのツール遮断の確認(実際に呼ぶ) |
 | `test/` | テスト: `node --test test/*.test.mjs` |
 | `lib/prompt.mjs` | 毎ターンのプロンプトとJSON返答のパース |
