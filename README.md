@@ -296,7 +296,7 @@ Claude Code 세션을 MCP로 연결하면 방에 **"개발자"**로 들어와서
 | `lib/members.mjs` | 멤버 명단 (내장 넷 + config.json `members`), 호출 판정, 한국어 조사 |
 | `lib/adapters/` | config.json으로 추가한 멤버의 프리셋 (OpenClaw, ZCode)과 범용 호출 |
 | `tools/verify-tools-off.mjs` | 멤버의 도구 차단 확인 (실제 호출) |
-| `test/` | 테스트: `node --test test/` |
+| `test/` | 테스트: `node --test test/*.test.mjs` |
 | `lib/prompt.mjs` | 매 턴 프롬프트와 JSON 응답 파싱 |
 | `lib/router.mjs` | 진심모드 판단, `/boost` |
 | `lib/store.mjs` | 대화 기록, 방 상태, 개인 메모, 작업공간 |

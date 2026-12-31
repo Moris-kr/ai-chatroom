@@ -296,7 +296,7 @@ Handy for running several rooms side by side or for testing.
 | `lib/members.mjs` | The roster (the four built-ins + config.json `members`), who is being called, Korean particles |
 | `lib/adapters/` | Presets (OpenClaw, ZCode) and the generic call for members added through config.json |
 | `tools/verify-tools-off.mjs` | Checks a member's tool blocking (real calls) |
-| `test/` | Tests: `node --test test/` |
+| `test/` | Tests: `node --test test/*.test.mjs` |
 | `lib/prompt.mjs` | Per-turn prompt and JSON reply parsing |
 | `lib/router.mjs` | Boost mode decisions, `/boost` |
 | `lib/store.mjs` | Chat history, room state, notes, Workspace |

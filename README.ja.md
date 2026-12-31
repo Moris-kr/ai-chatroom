@@ -297,7 +297,7 @@ Claude CodeのセッションをMCPでつなぐと、ルームに **「開発者
 | `lib/members.mjs` | メンバー名簿(最初の4人+config.jsonの`members`)、呼ばれた判定、韓国語の助詞 |
 | `lib/adapters/` | config.jsonで追加したメンバーのプリセット(OpenClaw、ZCode)と汎用呼び出し |
 | `tools/verify-tools-off.mjs` | メンバーのツール遮断の確認(実際に呼ぶ) |
-| `test/` | テスト: `node --test test/` |
+| `test/` | テスト: `node --test test/*.test.mjs` |
 | `lib/prompt.mjs` | 毎ターンのプロンプトとJSON返答のパース |
 | `lib/router.mjs` | 本気モードの判断、`/boost` |
 | `lib/store.mjs` | 会話履歴、ルームの状態、メモ、ワークスペース |
