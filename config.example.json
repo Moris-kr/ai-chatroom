@@ -14,6 +14,7 @@
   "dev": { "enabled": true, "requireApproval": true },
   "external": { "enabled": false, "port": 18321, "host": "0.0.0.0", "https": true },
   "bins": {},
+  "telegram": { "botToken": "", "chatId": 0 },
   "agents": {
     "claude": { "model": "sonnet", "boost": { "model": "opus" } },
     "gpt": { "model": "gpt-6-sol", "effort": "low", "boost": { "model": "gpt-6-astra", "effort": "medium" }, "imageModel": "gpt-6-luna" },

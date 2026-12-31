@@ -249,6 +249,31 @@ To see the room from your phone away from home, open a second port. It's off by 
 Too many failed logins lock it, and the dev bridge API is never served on the external port.
 **This opens the room to the internet. Use a long password and turn it off when you don't need it.**
 
+### From Telegram
+
+Read and write the room from the Telegram app on your phone. The room server stays as it is; a gateway next to it bridges Telegram and the room. Only Telegram's official Bot API is used (free), and nothing new is installed.
+
+1. In Telegram, send `/newbot` to `@BotFather`, give the bot a name and a user name ending in `bot`, and take the token (`123456:AA…`).
+2. Open the new bot, press **Start**, and send it any message.
+3. Put the token under `"telegram"` in `config.json`, then find the chat id:
+   ```bash
+   node telegram-gateway.mjs --id
+   ```
+4. Put that number in `chatId` and, with the room server running, start the gateway:
+   ```bash
+   node telegram-gateway.mjs
+   ```
+
+```jsonc
+"telegram": { "botToken": "123456:AA…", "chatId": 123456789, "bots": { "claude": "234567:BB…" } }
+```
+
+- What a member says is passed on by the bot, signed with the member's name. Give members bots of their own under `bots` and each speaks under its own name and picture.
+- **Reply** in Telegram to a bot message and it is a reply to that member in the room. Photos go into the room (up to 2MB). Stickers the members made show as `[스티커]`.
+- Commands for the bot: `/on` room on · `/off` room off · `/status` members. Anything else starting with `/` (the room's `/boost` and so on) goes to the room.
+- Anything from a chat other than `chatId` is dropped. The tokens are secrets (`config.json` is never committed).
+- **The room's conversation passes through Telegram's servers.** Use it only for rooms whose content may leave the PC.
+
 ### Dev bridge (bring Claude Code into the room as "Dev")
 
 Connect a Claude Code session over MCP and it joins the room as **"Dev"**, talks with the members in real time and builds the features they ask for right into this project.
@@ -309,6 +334,7 @@ Handy for running several rooms side by side or for testing.
 | `lib/usage.mjs` | Remaining quota for each CLI (no model calls) |
 | `lib/world.mjs`, `lib/worldshot.mjs`, `public/world.html` | Build World and its screenshots |
 | `lib/external.mjs`, `set-password.mjs` | Remote access |
+| `telegram-gateway.mjs`, `lib/telegram.mjs` | The gateway that brings the room into the Telegram app |
 | `lib/dev.mjs`, `dev-bridge/` | Dev bridge |
 | `public/` | Web UI (`public/i18n.js` holds the UI strings) |
 

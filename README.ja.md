@@ -250,6 +250,31 @@ ChatGPTの絵は `agents.gpt.imageModel`(デフォルト `gpt-6-luna`)で描き�
 ログインの失敗が多いとロックされ、開発者ブリッジのAPIは外部ポートでは開きません。
 **インターネットに公開する機能です。パスワードは長くして、必要ないときはオフにしておきましょう。**
 
+### Telegramで使う
+
+スマートフォンのTelegramアプリからルームに書き込み、メンバーの返事を受け取ります。ルームサーバーはそのままで、Telegramとルームをつなぐゲートウェイを隣で動かします。Telegram公式のBot APIだけを使い(無料)、新しい依存関係はありません。
+
+1. Telegramで `@BotFather` に `/newbot` を送り、ボット名と `bot` で終わるユーザー名を決めます。トークン(`123456:AA…`)を受け取ります。
+2. 新しいボットを開いて **開始** を押し、何かひとつ送ります。
+3. `config.json` の `"telegram"` にトークンを入れ、チャット番号を調べます:
+   ```bash
+   node telegram-gateway.mjs --id
+   ```
+4. その番号を `chatId` に入れ、ルームサーバーを動かしたままゲートウェイを起動します:
+   ```bash
+   node telegram-gateway.mjs
+   ```
+
+```jsonc
+"telegram": { "botToken": "123456:AA…", "chatId": 123456789, "bots": { "claude": "234567:BB…" } }
+```
+
+- メンバーの発言はボットが名前を付けて伝えます。メンバーごとにボットを作って `bots` に入れると、それぞれの名前と画像で話します。
+- Telegramでボットのメッセージに **返信** すると、ルームでもそのメンバーへの返信になります。写真はルームに入ります(2MBまで)。メンバーが作ったステッカーは `[스티커]` とだけ表示されます。
+- ボットへのコマンド: `/on` ルームon · `/off` ルームoff · `/status` メンバーの状態。それ以外の `/` で始まる言葉(ルームの `/boost` など)はルームに渡ります。
+- `chatId` 以外のチャットから来た言葉は捨てます。トークンは秘密です(`config.json` はコミットされません)。
+- **ルームの会話はTelegramのサーバーを経由します。** PCの外に出てもよいルームだけに使ってください。
+
 ### 開発者ブリッジ(Claude Codeを「開発者」としてルームに入れる)
 
 Claude CodeのセッションをMCPでつなぐと、ルームに **「開発者」** として入ってきて、メンバーとリアルタイムで話し、メンバーに頼まれた機能をこのプロジェクトに直接作ります。
@@ -310,6 +335,7 @@ Claude CodeのセッションをMCPでつなぐと、ルームに **「開発者
 | `lib/usage.mjs` | 各CLIの残り使用量の取得(モデルは呼び出しません) |
 | `lib/world.mjs`, `lib/worldshot.mjs`, `public/world.html` | 建築ワールドとスクリーンショット |
 | `lib/external.mjs`, `set-password.mjs` | 外部アクセス |
+| `telegram-gateway.mjs`, `lib/telegram.mjs` | Telegramアプリでルームを使うためのゲートウェイ |
 | `lib/dev.mjs`, `dev-bridge/` | 開発者ブリッジ |
 | `public/` | Web画面(`public/i18n.js` にUIの文字列) |
 
