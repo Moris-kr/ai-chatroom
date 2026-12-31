@@ -18,7 +18,18 @@
     "claude": { "model": "sonnet", "boost": { "model": "opus" } },
     "gpt": { "model": "gpt-6-sol", "effort": "low", "boost": { "model": "gpt-6-astra", "effort": "medium" }, "imageModel": "gpt-6-luna" },
     "grok": { "model": "grok-4.7", "effort": "low", "boost": { "effort": "high" }, "seePhotos": false, "imageEdit": false },
-    "gemini": { "model": "gemini-3.8-flash-medium", "rotate": 4, "boost": { "model": "gemini-3.8-flash-high" } }
+    "gemini": { "model": "gemini-3.8-flash-medium", "rotate": 4, "boost": { "model": "gemini-3.8-flash-high" } },
+    "openclaw": { "model": "", "thinking": "low", "agent": "" },
+    "zcode": {}
   },
-  "members": {}
+  "members": {
+    "openclaw": {
+      "adapter": "openclaw", "name": "OpenClaw", "maker": "OpenClaw", "color": "#c96f3b",
+      "aliases": ["openclaw", "오픈클로우"], "batchim": true, "enabled": false
+    },
+    "zcode": {
+      "adapter": "zcode", "name": "ZCode", "maker": "Z.AI", "color": "#7c5cd6",
+      "aliases": ["zcode", "지코드"], "enabled": false, "autoTalk": false
+    }
+  }
 }

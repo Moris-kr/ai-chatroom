@@ -21,14 +21,10 @@ const ICON = {
 };
 const QUICK_EMOJI = ['👍', '😂', '❤️', '😮', '🤔', '🔥', '👀', '🙏'];
 const IMG_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'];
-const AI_IDS = ['claude', 'gpt', 'grok', 'gemini'];
-// Every spelling that calls a member, in any room language (same lists as lib/members.mjs).
-const ALIASES = {
-  claude: ['claude', '클로드', 'クロード'],
-  gpt: ['chatgpt', 'gpt', '지피티', '챗지피티', '쳇지피티', 'チャットgpt', 'チャッピー', 'ジーピーティー'],
-  grok: ['grok', '그록', 'グロック', 'グロク'],
-  gemini: ['gemini', '제미나이', '제미니', 'ジェミニ', 'ジェミナイ'],
-};
+// The AI members, in roster order. They and their facts (name, aliases, avatar…) come from
+// the server (/api/state and the "members" event), so members added through config.json
+// show up here as well.
+let AI_IDS = [];
 const STATUSES = ['idle', 'reading', 'typing', 'away', 'sleeping', 'off', 'missing', 'error'];
 const statusText = (st) => (STATUSES.includes(st) ? t(`status.${st}`) : st);
 
@@ -53,7 +49,7 @@ const DEV = {
   id: 'dev', name: t('dev.name'), color: '#0f766e',
   aliases: ['개발자', '개발 세션', '개발세션', '빌더', 'dev', 'developer', '開発者', 'デベロッパー'],
 };
-const avatar = (id) => (id === DEV.id ? '/avatars/dev.svg' : `/avatars/${id}-128.webp`);
+const avatar = (id) => (id === DEV.id ? '/avatars/dev.svg' : S.members[id]?.avatar || '/avatars/guest.svg');
 function nameOf(id) {
   if (id === 'user') return S.room.userName || t('user.default');
   if (id === 'system') return t('name.system');
@@ -116,7 +112,7 @@ const norm = (x) => String(x).toLowerCase()
 // name must not run on into more Latin letters ("@device" is not "@dev").
 function mentionHit(word) {
   const cands = [];
-  for (const id of AI_IDS) for (const a of [...ALIASES[id], nameOf(id)]) cands.push([norm(a), colorOf(id)]);
+  for (const id of AI_IDS) for (const a of [...(S.members[id]?.aliases || [id]), nameOf(id)]) cands.push([norm(a), colorOf(id)]);
   cands.push([norm(nameOf('user')), 'var(--mine)']);
   for (const a of [...DEV.aliases, DEV.name]) cands.push([norm(a), DEV.color]);
   let best = null;
@@ -479,6 +475,7 @@ $('#loadMore').onclick = async () => {
 
 function setMembers(list) {
   for (const m of list) S.members[m.id] = m;
+  AI_IDS = list.map((m) => m.id);
   renderMembers();
   renderTyping();
   renderHead();
@@ -497,11 +494,13 @@ function renderMembers() {
     if (m.drawing) status = m.status === 'typing' ? t('status.typingDrawing') : t('status.drawing');
     if (m.deep) li.classList.add('deep');
     li.title = [
-      `${m.name} · ${m.maker}`,
-      t('member.default', { model: m.defaultModel || m.model }),
+      `${m.name}${m.maker ? ` · ${m.maker}` : ''}${m.cli ? ` · ${m.cli}` : ''}`,
+      (m.defaultModel || m.model) ? t('member.default', { model: m.defaultModel || m.model }) : '',
       m.boostModel ? t('member.boost', { model: m.boostModel }) : '',
+      m.autoTalk === false ? t('member.autoTalkOff') : '',
       m.imageGen ? t('member.imageGen') : t('member.svg'),
       t('member.calls', { n: m.calls }) + (m.lastMs ? ` · ${t('member.last', { s: (m.lastMs / 1000).toFixed(1) })}` : ''),
+      m.lastUsage ? t('member.lastUsage', { a: m.lastUsage.in.toLocaleString(locale), b: m.lastUsage.out.toLocaleString(locale) }) : '',
       m.lastError ? t('member.error', { error: m.lastError }) : '',
     ].filter(Boolean).join('\n');
     li.innerHTML = `
@@ -882,7 +881,7 @@ function updateMention() {
   const m = upto.match(/@([\p{L}\p{N}_]*)$/u);
   if (!m) { closeMention(); return; }
   const q = norm(m[1]);
-  const ids = AI_IDS.filter((id) => S.members[id] && (!q || [nameOf(id), ...ALIASES[id]].some((a) => norm(a).startsWith(q))));
+  const ids = AI_IDS.filter((id) => S.members[id] && (!q || [nameOf(id), ...(S.members[id].aliases || [id])].some((a) => norm(a).startsWith(q))));
   if (!q || [DEV.name, ...DEV.aliases].some((a) => norm(a).startsWith(q))) ids.push(DEV.id);
   if (!ids.length) { closeMention(); return; }
   S.mention = { start: upto.length - m[0].length, index: 0 };
@@ -1188,7 +1187,10 @@ function usageCard(id) {
   if (!ws.length && u.ok !== false) card.append(el('div', 'u-empty', esc(t('usage.loading'))));
   for (const w of ws) card.append(windowBlock(w));
   const foot = el('div', 'u-foot');
-  foot.textContent = t('usage.calls30', { n: u.calls30 ?? 0 }) + (m?.boostModel ? ` · ${t('usage.boostModel', { model: m.boostModel })}` : '');
+  const parts = [t('usage.calls30', { n: u.calls30 ?? 0 })];
+  if (m?.lastUsage) parts.push(t('member.lastUsage', { a: m.lastUsage.in.toLocaleString(locale), b: m.lastUsage.out.toLocaleString(locale) }));
+  if (m?.boostModel) parts.push(t('usage.boostModel', { model: m.boostModel }));
+  foot.textContent = parts.join(' · ');
   card.append(foot);
   return card;
 }
@@ -1361,6 +1363,7 @@ async function load() {
   S.room = st.room;
   S.members = {};
   for (const m of st.members) S.members[m.id] = m;
+  AI_IDS = st.members.map((m) => m.id);
   S.messages = st.messages;
   S.byId = new Map(st.messages.map((m) => [m.id, m]));
   S.files = st.files;

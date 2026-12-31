@@ -85,10 +85,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { t, lang, locale } from '/i18n.js';
 
-const MEMBERS = {
-  claude: { name: 'Claude', color: '#d97a3a' }, gpt: { name: 'ChatGPT', color: '#2f7cf6' },
-  grok: { name: 'Grok', color: '#b8912a' }, gemini: { name: 'Gemini', color: '#5b6cf0' },
-};
+// The AI members, filled from /api/state: id -> {name, color, avatar}. It is empty until the
+// page has loaded, so anything that draws a member runs after load().
+const MEMBERS = {};
 let USER_NAME = ''; // the owner's name from /api/state
 const NAME_OF = (id) => MEMBERS[id]?.name || (id === 'user' ? USER_NAME || t('user.default') : id === 'dev' ? t('dev.name') : id);
 // Canvas text (signs, name tags, speech bubbles): Japanese fonts ahead of the system font in a Japanese room.
@@ -617,7 +616,7 @@ function ensureAvatar(id) {
     img.onload = () => { face.material.map = circleTexture(img, MEMBERS[id].color); face.material.needsUpdate = true; done(); };
     img.onerror = done;
   });
-  img.src = `/avatars/${id}-128.webp`;
+  img.src = MEMBERS[id].avatar || '/avatars/guest.svg';
   const tag = textSprite(MEMBERS[id].name, { color: '#fff', bg: MEMBERS[id].color, border: 'rgba(0,0,0,.2)', size: 26 });
   tag.position.y = 2.35;
   group.add(tag);
@@ -657,7 +656,7 @@ function renderWho() {
   for (const [id, m] of Object.entries(MEMBERS)) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = `<img src="/avatars/${id}-128.webp" alt=""><span style="color:${m.color};font-weight:650">${m.name}</span>`;
+    b.innerHTML = `<img src="${m.avatar || '/avatars/guest.svg'}" alt=""><span style="color:${m.color};font-weight:650">${m.name}</span>`;
     b.onclick = () => { follow = follow === id ? null : id; b.classList.toggle('on', follow === id); renderWhoState(); };
     b.dataset.id = id;
     box.append(b);
@@ -725,11 +724,14 @@ async function load() {
   buildGround();
   rebuild(new Set([...blocks.values(), ...meshes.keys(), 'lamp']));
   SIGNS = w.signs || {};
-  renderSigns();
-  setAvatars(w.avatars);
+  // The members come first: the avatars below are drawn from MEMBERS.
   const st = await fetch('/api/state').then((r) => r.json()).catch(() => null);
   USER_NAME = st?.room?.userName || USER_NAME;
+  for (const m of st?.members || []) MEMBERS[m.id] = { name: m.name, color: m.color, avatar: m.avatar };
+  renderSigns();
+  setAvatars(w.avatars);
   for (const m of (st?.messages || []).slice(-6)) addChat(m);
+  renderWho(); // the member buttons need the members loaded above
 }
 
 function connect() {
