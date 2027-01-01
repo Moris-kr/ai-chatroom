@@ -1175,6 +1175,9 @@ function trustedPost(req) {
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
+  if (req.method === 'GET' && p === '/api/health') {
+    return sendJson(res, 200, { status: 'ok', timestamp: new Date().toISOString() });
+  }
   if (req.method === 'GET' && p === '/api/state') {
     return sendJson(res, 200, {
       room: roomView(),
