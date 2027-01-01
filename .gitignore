@@ -2,7 +2,7 @@
 data/
 workspace/
 .env
-config.json
+# config.json
 
 # your own character sheets (optional looks references)
 assets/sheets/
