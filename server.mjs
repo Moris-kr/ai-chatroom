@@ -23,7 +23,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
 const DEFAULT_CFG = {
   port: 8321,
-  host: '127.0.0.1',
+  host: process.env.HOST || '0.0.0.0',
   // ko | en | ja | auto (OS language). Also decides the default roomName / userName.
   language: 'auto',
   roomName: '',
