@@ -1,0 +1,27 @@
+{
+  "name": "ai-chatroom",
+  "version": "1.0.0",
+  "description": "AI 단톡방 - Claude, ChatGPT, Grok, Gemini, OpenClaw, ZCode, Hermes가 대화하는 웹 방",
+  "main": "server.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "ai",
+    "chatroom",
+    "claude",
+    "chatgpt",
+    "grok",
+    "gemini",
+    "openclaw",
+    "zcode",
+    "hermes"
+  ],
+  "author": "Nous Research",
+  "license": "MIT"
+}
