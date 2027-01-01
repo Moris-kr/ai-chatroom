@@ -22,7 +22,7 @@ RUN mkdir -p /root/.npm-global /root/.local/bin && npm config set prefix /root/.
 
 # Install Node.js CLI tools (에러 출력하여 디버깅)
 RUN npm install -g openclaw 2>&1 | tail -20 || echo "openclaw install failed"
-RUN npm install -g @hermes-ai/cli 2>&1 | tail -20 || echo "hermes install failed"
+RUN npm install -g @hermes-ai/cli 2>&1 | tail -20 || (npm install -g hermes 2>&1 | tail -20 || echo "hermes install failed")
 RUN npm install -g @google/gemini-cli 2>&1 | tail -20 || echo "gemini install failed"
 # Note: claude, codex, grok, zcode may not be on npm - skip for now
 
